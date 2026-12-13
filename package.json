@@ -1,6 +1,6 @@
 {
 	"name": "flarestat",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "A CLI built for agents to read your Cloudflare Web Analytics",
 	"keywords": [
 		"agent-skills",

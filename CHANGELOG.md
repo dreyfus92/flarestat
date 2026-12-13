@@ -1,5 +1,11 @@
 # flarestat
 
+## 0.1.1
+
+### Patch Changes
+
+- [#3](https://github.com/dreyfus92/flarestat/pull/3) [`16fa809`](https://github.com/dreyfus92/flarestat/commit/16fa8095290c6d144ad065278a0885604c11cc1b) Thanks [@dreyfus92](https://github.com/dreyfus92)! - Fixes `flarestat --help` and `flarestat --version` reporting 0.0.0 instead of the installed version
+
 ## 0.1.0
 
 ### Minor Changes
