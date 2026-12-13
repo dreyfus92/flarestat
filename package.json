@@ -33,7 +33,8 @@
 		"changeset": "changeset",
 		"release": "npm run build && changeset publish",
 		"lint": "oxlint --deny-warnings && oxfmt --check",
-		"format": "oxfmt"
+		"format": "oxfmt",
+		"ci:version": "changeset version && npm install --package-lock-only"
 	},
 	"dependencies": {
 		"@bomb.sh/router": "0.8.1"
