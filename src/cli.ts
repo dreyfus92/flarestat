@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // The flarestat entry point: argv in, text and an exit status out.
+import { readFileSync } from "node:fs";
 import process from "node:process";
 import {
 	argument,
@@ -117,13 +118,16 @@ const shared = extend(
 	),
 );
 
+// package.json sits one level above both src/cli.ts and dist/cli.js, so this works from source and from npm.
+const VERSION: string = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+
 export const app = route(
 	name("flarestat"),
 	description(
 		"Read Cloudflare Web Analytics page views and visits. Reads CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID " +
 			"from the environment, or from ~/.config/flarestat/.env.",
 	),
-	version("0.0.0"),
+	version(VERSION),
 	command(name("summary"), description("Totals, and the top 5 paths, referrers, and countries."), shared),
 	command(
 		name("views"),

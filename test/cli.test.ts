@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -54,6 +54,17 @@ function fake(answer: unknown[][] | (() => Response) = SEPTEMBER) {
 	}) as typeof fetch;
 	return { fetchImpl, calls };
 }
+
+test("--help and --version report the version in package.json", async () => {
+	const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+	const { fetchImpl, calls } = fake();
+	for (const argv of [["--help"], ["--version"]]) {
+		const out = await main(argv, ENV, fetchImpl, NOW);
+		assert.equal(out.status, 0);
+		assert.match(out.stdout, new RegExp(version.replaceAll(".", "\\.")));
+	}
+	assert.equal(calls.length, 0);
+});
 
 test("summary prints the recorded September totals, the path row, and the sampling, and returns 0", async () => {
 	const { fetchImpl, calls } = fake();
