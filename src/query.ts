@@ -195,13 +195,18 @@ function samplingOf(rows: Row[]): Sampling {
 	return rows.every((row) => row.sampleInterval === 1) ? "exact" : "sampled";
 }
 
-// A chunk with no rows is unknown, so a section is exact only when every chunk answered.
+// Check sampling before the row limit can hide it. A chunk with no rows is unknown.
 export function toSectionResults(sections: Section[], results: Row[][][]): SectionResult[] {
 	const merged = mergeChunks(results, sections);
 	return sections.map((section, i) => {
 		const rows = merged[i] ?? [];
-		const missing = rows.length > 0 && results.some((chunk) => (chunk[i] ?? []).length === 0);
-		return { name: section.name, groupBy: section.groupBy, sampling: missing ? "sampled" : samplingOf(rows), rows };
+		const sampling =
+			rows.length === 0
+				? "none"
+				: results.every((chunk) => samplingOf(chunk[i] ?? []) === "exact")
+					? "exact"
+					: "sampled";
+		return { name: section.name, groupBy: section.groupBy, sampling, rows };
 	});
 }
 

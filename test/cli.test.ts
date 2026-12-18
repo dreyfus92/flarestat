@@ -212,6 +212,31 @@ test("page /x sends requestPath /x, and page x returns 2 and sends nothing", asy
 	assert.equal(calls.length, 1);
 });
 
+for (const asJson of [false, true]) {
+	test(`top paths${asJson ? " --json" : ""} keeps the sampling label when the limit hides a sampled row`, async () => {
+		let request = 0;
+		const { fetchImpl, calls } = fake(() => {
+			const rows = request++ === 0 ? [row(2, 0, 2, "/b")] : [row(30, 0, 1, "/a")];
+			return Response.json({ data: { viewer: { accounts: [{ s0: [row(40, 0, 1)], s1: rows }] } } });
+		});
+		const argv = ["top", "paths", "--limit", "1", "--days", "14"];
+		if (asJson) argv.push("--json");
+		const out = await main(argv, ENV, fetchImpl, NOW);
+		assert.equal(out.status, 0, out.stderr);
+		assert.equal(calls.length, 2);
+		if (asJson) {
+			const doc = JSON.parse(out.stdout);
+			assert.deepEqual(doc.sections[1].rows, [{ key: "/a", views: 30, visits: 0, sampleInterval: 1 }]);
+			assert.equal(doc.sections[1].sampling, "sampled");
+			assert.ok(doc.warnings.some(({ code }: { code: string }) => code === "sampled"));
+		} else {
+			assert.match(out.stdout, /^paths.*partly sampled$/m);
+			assert.match(out.stdout, /^\/a\s+30\s+0$/m);
+			assert.doesNotMatch(out.stdout, /^\/b\s/m);
+		}
+	});
+}
+
 test("top bogus returns 2 and stderr lists the five dimensions", async () => {
 	const { fetchImpl, calls } = fake();
 	const out = await main(["top", "bogus"], ENV, fetchImpl, NOW);
