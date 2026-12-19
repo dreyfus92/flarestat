@@ -209,3 +209,17 @@ test("grouped rows merge by key, rank again, and keep the section limit", async 
 	assert.equal(result.sections[0]!.rows[0]!.views, 165);
 	assert.equal(result.sections[0]!.sampling, "exact");
 });
+
+test("a section stays sampled when the limit drops the only sampled row", async () => {
+	const range = rangeOf(parseRange({ from: daysBefore(14) }, NOW));
+	const paths: Section = { name: "paths", groupBy: "path", limit: 1 };
+	const { fetchImpl } = fake([
+		[[row(1, 12.745)], [row(1, 12.745, "/b")]],
+		[[row(30, 1)], [row(30, 1, "/a")]],
+	]);
+	const result = report(
+		await run({ range, site: null, path: null, bots: false, sections: [TOTALS, paths] }, CONFIG, fetchImpl),
+	);
+	assert.deepEqual(result.sections[1]!.rows.map((r) => [r.key, r.views]), [["/a", 30]]);
+	assert.equal(result.sections[1]!.sampling, "sampled");
+});

@@ -200,8 +200,15 @@ export function toSectionResults(sections: Section[], results: Row[][][]): Secti
 	const merged = mergeChunks(results, sections);
 	return sections.map((section, i) => {
 		const rows = merged[i] ?? [];
-		const missing = rows.length > 0 && results.some((chunk) => (chunk[i] ?? []).length === 0);
-		return { name: section.name, groupBy: section.groupBy, sampling: missing ? "sampled" : samplingOf(rows), rows };
+		const chunkRows = results.map((chunk) => chunk[i] ?? []);
+		const missing = rows.length > 0 && chunkRows.some((chunk) => chunk.length === 0);
+		const sampled = chunkRows.some((chunk) => samplingOf(chunk) === "sampled");
+		return {
+			name: section.name,
+			groupBy: section.groupBy,
+			sampling: missing || sampled ? "sampled" : samplingOf(rows),
+			rows,
+		};
 	});
 }
 
