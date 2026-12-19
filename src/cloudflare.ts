@@ -7,6 +7,7 @@ import {
 	alias,
 	compile,
 	exactSince,
+	hourKey,
 	isFailure,
 	splitRange,
 	toSectionResults,
@@ -131,21 +132,28 @@ function parseBody(status: number, body: unknown, sections: Section[]): Row[][] 
 	for (const [i, section] of sections.entries()) {
 		const raw = field(account, alias(i));
 		if (!Array.isArray(raw)) return unknownShape(status);
-		const parsed = raw.map((item) => parseRow(item, section.groupBy !== null));
+		const parsed = raw.map((item) => parseRow(item, section.groupBy));
 		if (parsed.some((row) => row === undefined)) return unknownShape(status);
 		rows.push(parsed as Row[]);
 	}
 	return rows;
 }
 
-function parseRow(raw: unknown, grouped: boolean): Row | undefined {
+function parseRow(raw: unknown, groupBy: Section["groupBy"]): Row | undefined {
 	const views = field(raw, "count");
 	const visits = field(field(raw, "sum"), "visits");
 	const sampleInterval = field(field(raw, "avg"), "sampleInterval");
-	const key = grouped ? field(field(raw, "dimensions"), "key") : null;
 	if (typeof views !== "number" || typeof visits !== "number" || typeof sampleInterval !== "number") return undefined;
-	if (grouped && typeof key !== "string") return undefined;
-	return { key: key as string | null, views, visits, sampleInterval };
+	if (groupBy === null) return { key: null, views, visits, sampleInterval };
+	const key = field(field(raw, "dimensions"), "key");
+	if (typeof key !== "string") return undefined;
+	if (groupBy === "hour") {
+		// A chunk can end partway through an hour. Give both halves the same key before merging.
+		const time = Date.parse(key);
+		if (!Number.isFinite(time)) return undefined;
+		return { key: hourKey(time), views, visits, sampleInterval };
+	}
+	return { key, views, visits, sampleInterval };
 }
 
 function tokenRejected(status: number): Failure {

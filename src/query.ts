@@ -3,6 +3,7 @@
 
 export const DIMENSIONS = {
 	date: "date",
+	hour: "datetimeHour",
 	path: "requestPath",
 	referrer: "refererHost",
 	country: "countryName",
@@ -11,6 +12,9 @@ export const DIMENSIONS = {
 	browser: "userAgentBrowser",
 } as const;
 export type Dimension = keyof typeof DIMENSIONS;
+
+export const hourKey = (time: number) => new Date(time).toISOString().replace(".000Z", "Z");
+const isTimeDimension = (dimension: Dimension | null) => dimension === "date" || dimension === "hour";
 
 export const MAX_CHUNK_DAYS = 93;
 export const MAX_AGE_DAYS = 184;
@@ -39,12 +43,12 @@ export type Query = {
 };
 
 export type Row = { key: string | null; views: number; visits: number; sampleInterval: number | null };
-// A day or week with no rows in a sample. It may have had traffic, so it is never 0.
+// An hour, day or week with no rows in a sample. It may have had traffic, so it is never 0.
 export type UnknownRow = { key: string; views: null; visits: null; sampleInterval: null };
 export type Sampling = "exact" | "sampled" | "none";
 export type SectionResult = { name: string; groupBy: Dimension | null; sampling: Sampling; rows: (Row | UnknownRow)[] };
 export type Warning = { code: "sampled" | "coarse_sample" | "no_rows"; message: string };
-// Days from exactSince on are exact, so a day with no rows there had no traffic. Null when the newest chunk is sampled.
+// Missing hours and days from exactSince on had no traffic. Null when the newest chunk is sampled.
 export type Report = { query: Query; sections: SectionResult[]; warnings: Warning[]; exactSince: Date | null };
 
 export type Failure = {
@@ -144,7 +148,7 @@ export function compile(query: Query, chunk: Chunk, accountTag: string, allRows 
 		if (section.groupBy === null) {
 			return `${alias(i)}: rumPageloadEventsAdaptiveGroups(limit: ${limit}, filter: $filter) { count sum { visits } avg { sampleInterval } }`;
 		}
-		const order = section.groupBy === "date" ? "date_ASC" : "count_DESC";
+		const order = isTimeDimension(section.groupBy) ? `${DIMENSIONS[section.groupBy]}_ASC` : "count_DESC";
 		return (
 			`${alias(i)}: rumPageloadEventsAdaptiveGroups(limit: ${limit}, filter: $filter, orderBy: [${order}]) ` +
 			`{ count sum { visits } avg { sampleInterval } dimensions { key: ${DIMENSIONS[section.groupBy]} } }`
@@ -182,7 +186,7 @@ export function mergeChunks(results: Row[][][], sections: Section[]): Row[][] {
 			sampleInterval: sum.recorded === 0 ? 1 : sum.views / sum.recorded,
 		}));
 		rows.sort(
-			section.groupBy === "date"
+			isTimeDimension(section.groupBy)
 				? (a, b) => String(a.key).localeCompare(String(b.key))
 				: (a, b) => b.views - a.views || String(a.key).localeCompare(String(b.key)),
 		);

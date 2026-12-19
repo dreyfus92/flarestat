@@ -38,14 +38,17 @@ const SEPTEMBER = [
 	],
 ];
 
-type Call = { filter: { datetime_geq: string; datetime_lt: string; requestPath?: string; OR?: unknown } };
+type Call = {
+	query: string;
+	filter: { datetime_geq: string; datetime_lt: string; requestPath?: string; OR?: unknown };
+};
 
 // A stand-in for Cloudflare: records each request and answers each aliased selection, in order, with the given rows.
 function fake(answer: unknown[][] | (() => Response) = SEPTEMBER) {
 	const calls: Call[] = [];
 	const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
 		const body = JSON.parse(String(init?.body));
-		calls.push({ filter: body.variables.filter });
+		calls.push({ query: body.query, filter: body.variables.filter });
 		if (typeof answer === "function") return answer();
 		const aliases = [...String(body.query).matchAll(/(\w+): rumPageloadEventsAdaptiveGroups/g)].map((m) => m[1]!);
 		return Response.json({
@@ -247,6 +250,62 @@ const dateRows = (stdout: string) =>
 		cell(m[3]),
 	]);
 
+test("--by hour requests UTC hours and fills gaps in exact data up to the exclusive end", async () => {
+	const { fetchImpl, calls } = fake([
+		[row(5, 4, 1)],
+		[row(3, 2, 1, "2026-12-08T22:00:00Z"), row(2, 2, 1, "2026-12-09T00:00:00.000Z")],
+	]);
+	const out = await main(
+		["views", "--by", "hour", "--from", "2026-12-08T23:15+01:00", "--to", "2026-12-09T01:00Z", "--json"],
+		ENV,
+		fetchImpl,
+		NOW,
+	);
+	assert.equal(out.status, 0);
+	assert.equal(calls.length, 1);
+	assert.match(calls[0]!.query, /orderBy: \[datetimeHour_ASC\]/);
+	assert.match(calls[0]!.query, /dimensions \{ key: datetimeHour \}/);
+	const [totals, hours] = JSON.parse(out.stdout).sections;
+	assert.equal(totals.rows[0].views, 5);
+	assert.deepEqual(hours, {
+		name: "hours",
+		groupBy: "hour",
+		sampling: "exact",
+		rows: [
+			{ key: "2026-12-08T22:00:00Z", views: 3, visits: 2, sampleInterval: 1 },
+			{ key: "2026-12-08T23:00:00Z", views: 0, visits: 0, sampleInterval: null },
+			{ key: "2026-12-09T00:00:00Z", views: 2, visits: 2, sampleInterval: 1 },
+		],
+	});
+});
+
+test("--by hour lists all 24 hours of a UTC day and marks sampled gaps as unknown", async () => {
+	const argv = ["views", "--by", "hour", "--from", "2026-09-21", "--to", "2026-09-21"];
+	const answer = [[row(20, 10, 10)], [row(20, 10, 10, "2026-09-21T22:00:00Z")]];
+	const { status, doc } = await json(argv, answer);
+	assert.equal(status, 0);
+	const hours = doc.sections[1].rows;
+	assert.equal(hours.length, 24);
+	assert.deepEqual(hours[0], { key: "2026-09-21T00:00:00Z", views: null, visits: null, sampleInterval: null });
+	assert.deepEqual(hours[22], { key: "2026-09-21T22:00:00Z", views: 20, visits: 10, sampleInterval: 10 });
+	assert.equal(hours[23].key, "2026-09-21T23:00:00Z");
+
+	const out = await main(argv, ENV, fake(answer).fetchImpl, NOW);
+	assert.match(out.stdout, /^2026-09-21T21:00:00Z\s+unknown\s+unknown$/m);
+	assert.match(out.stdout, /^2026-09-21T22:00:00Z\s+20\s+10$/m);
+});
+
+test("--by hour keeps a partial last hour unknown when the API returns no rows", async () => {
+	const { status, doc } = await json(
+		["views", "--by", "hour", "--from", "2026-12-09T04:00Z", "--to", "2026-12-09T04:15Z"],
+		[[], []],
+	);
+	assert.equal(status, 0);
+	assert.deepEqual(doc.sections[1].rows, [
+		{ key: "2026-12-09T04:00:00Z", views: null, visits: null, sampleInterval: null },
+	]);
+});
+
 test("views prints the days a sample omitted as unknown, in date order", async () => {
 	const { fetchImpl } = fake([[row(20, 20, 10)], [row(10, 10, 10, "2026-10-13"), row(10, 10, 10, "2026-10-17")]]);
 	const out = await main(["views", "--from", "2026-10-13", "--to", "2026-10-17"], ENV, fetchImpl, NOW);
@@ -341,6 +400,24 @@ function inTurn(...answers: unknown[][][]) {
 		return Response.json({ data: { viewer: { accounts: [account] } } });
 	};
 }
+
+test("--by hour keeps empty hours unknown before the exact window and zero from its start", async () => {
+	const older = [[row(10, 10, 10)], [row(10, 10, 10, "2026-12-04T22:00:00Z")]];
+	const recent = [[row(3, 2, 1)], [row(3, 2, 1, "2026-12-05T01:00:00Z")]];
+	const { status, doc } = await json(
+		["views", "--by", "hour", "--from", "2026-12-04T09:00Z", "--to", "2026-12-05T02:00Z"],
+		inTurn(older, recent),
+	);
+	assert.equal(status, 0);
+	const hours = doc.sections[1];
+	assert.equal(hours.sampling, "sampled");
+	assert.deepEqual(hours.rows.slice(-4), [
+		{ key: "2026-12-04T22:00:00Z", views: 10, visits: 10, sampleInterval: 10 },
+		{ key: "2026-12-04T23:00:00Z", views: null, visits: null, sampleInterval: null },
+		{ key: "2026-12-05T00:00:00Z", views: 0, visits: 0, sampleInterval: null },
+		{ key: "2026-12-05T01:00:00Z", views: 3, visits: 2, sampleInterval: 1 },
+	]);
+});
 
 test("views keeps the recent days exact in a longer range, and an empty one is 0", async () => {
 	const older = [[row(10, 10, 10)], [row(10, 10, 10, "2026-12-03")]];
