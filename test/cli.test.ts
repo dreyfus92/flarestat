@@ -407,6 +407,13 @@ for (const argv of [
 	});
 }
 
+test("a huge --days with --json returns range_unreachable with exit status 4", async () => {
+	const { status, doc } = await json(["views", "--days", "100000000000"]);
+	assert.equal(status, 4);
+	assert.equal(doc.ok, false);
+	assert.equal(doc.error.code, "range_unreachable");
+});
+
 test("summary --json carries the recorded totals, the sampling, and the sampled warning", async () => {
 	const { doc } = await json(["summary", ...R]);
 	assert.deepEqual(doc.sections[0], {
