@@ -131,10 +131,10 @@ export const app = route(
 	command(name("summary"), description("Totals, and the top 5 paths, referrers, and countries."), shared),
 	command(
 		name("views"),
-		description("Totals, and one row per UTC day or ISO week. A sampled day or week with no rows is unknown."),
+		description("Totals, and one row per UTC hour, day or ISO week. Missing periods in sampled data are unknown."),
 		option(
 			name("by"),
-			description("Group rows by day or week. Weeks start on Monday. The default is day."),
+			description("Group rows by hour, day or week. Weeks start on Monday. The default is day."),
 			schema(period),
 		),
 		shared,
@@ -191,7 +191,7 @@ export async function main(argv: string[], env: Env, fetchImpl: typeof fetch, no
 	const path = cmd.name === "page" ? cmd.path : null;
 	const report = await run({ range, site: site ?? null, path, bots, sections: sectionsFor(cmd) }, config, fetchImpl);
 	if (isFailure(report)) return failed(report, json);
-	// Only views and page have a date section. Both list every day of the range, and views can group them by week.
+	// Fill gaps in views and page before rendering either output format.
 	const shaped = byPeriod(report, cmd.name === "views" ? cmd.by : "day");
 	if (json) return { status: 0, stdout: jsonReport(cmd.name, shaped), stderr: "" };
 	const empty = shaped.sections[0]?.rows.length === 0;

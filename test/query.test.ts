@@ -209,3 +209,22 @@ test("grouped rows merge by key, rank again, and keep the section limit", async 
 	assert.equal(result.sections[0]!.rows[0]!.views, 165);
 	assert.equal(result.sections[0]!.sampling, "exact");
 });
+
+test("a chunk boundary inside an hour merges both halves and keeps chronological order", async () => {
+	const range = rangeOf(parseRange({ from: "2026-09-01T00:30Z", to: "2026-12-03T01:00Z" }, NOW));
+	const hours: Section = { name: "hours", groupBy: "hour", limit: 10_000 };
+	const { fetchImpl } = fake([
+		[[row(1, 1, "2026-12-02T23:00:00Z"), row(2, 1, "2026-12-03T00:00:00Z")]],
+		[[row(3, 1, "2026-12-03T00:00:00.000Z")]],
+	]);
+	const result = report(
+		await run({ range, site: null, path: null, bots: false, sections: [hours] }, CONFIG, fetchImpl),
+	);
+	assert.deepEqual(
+		result.sections[0]!.rows.map((r) => [r.key, r.views]),
+		[
+			["2026-12-02T23:00:00Z", 1],
+			["2026-12-03T00:00:00Z", 5],
+		],
+	);
+});

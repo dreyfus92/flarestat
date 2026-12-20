@@ -1,5 +1,14 @@
 // Each command is one base query plus a list of sections. A new command is a row here, not new query code.
-import { ALL_ROWS, type Dimension, type Range, type Report, type Row, type Section, type UnknownRow } from "./query.ts";
+import {
+	ALL_ROWS,
+	hourKey,
+	type Dimension,
+	type Range,
+	type Report,
+	type Row,
+	type Section,
+	type UnknownRow,
+} from "./query.ts";
 
 // The dimensions that `flarestat top` accepts, by the plural word a person types.
 export const TOP_DIMENSIONS = {
@@ -11,7 +20,7 @@ export const TOP_DIMENSIONS = {
 } as const satisfies Record<string, Dimension>;
 export type TopDimension = keyof typeof TOP_DIMENSIONS;
 
-export const PERIODS = ["day", "week"] as const;
+export const PERIODS = ["hour", "day", "week"] as const;
 export type Period = (typeof PERIODS)[number];
 
 export type Command =
@@ -35,6 +44,7 @@ export function sectionsFor(command: Command): Section[] {
 				{ name: "countries", groupBy: "country", limit: 5 },
 			];
 		case "views":
+			if (command.by === "hour") return [totals, { name: "hours", groupBy: "hour", limit: ALL_ROWS }];
 			return [totals, { name: command.by === "day" ? "days" : "weeks", groupBy: "date", limit: ALL_ROWS }];
 		case "top":
 			return [totals, { name: command.dimension, groupBy: TOP_DIMENSIONS[command.dimension], limit: command.limit }];
@@ -65,22 +75,32 @@ export function emptyHint(command: Command): string {
 	}
 }
 
-const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
 const dayKey = (time: number) => new Date(time).toISOString().slice(0, 10);
 
-// One row for every UTC day the range touches. The API omits days with no events. Exact data makes an omitted day
-// a real 0. A sample can miss a day that had traffic, so before exactSince it is unknown.
-export function fillDays(rows: (Row | UnknownRow)[], range: Range, exactSince: Date | null): (Row | UnknownRow)[] {
-	const byDay = new Map(rows.map((row) => [row.key, row]));
+// Include every UTC hour or day touched by [from, to). Only exact data makes a missing interval a real zero.
+function fillIntervals(
+	rows: (Row | UnknownRow)[],
+	range: Range,
+	exactSince: Date | null,
+	step: number,
+	keyOf: (time: number) => string,
+): (Row | UnknownRow)[] {
+	const byKey = new Map(rows.map((row) => [row.key, row]));
 	const filled: (Row | UnknownRow)[] = [];
-	const last = Math.floor((range.to.getTime() - 1) / DAY_MS) * DAY_MS;
-	for (let day = Math.floor(range.from.getTime() / DAY_MS) * DAY_MS; day <= last; day += DAY_MS) {
-		const key = dayKey(day);
-		const exact = exactSince !== null && day + DAY_MS > exactSince.getTime();
+	const first = Math.floor(range.from.getTime() / step) * step;
+	for (let time = first; time < range.to.getTime(); time += step) {
+		const key = keyOf(time);
+		const exact = exactSince !== null && time + step > exactSince.getTime();
 		const counts = exact ? { views: 0, visits: 0 } : { views: null, visits: null };
-		filled.push(byDay.get(key) ?? { key, ...counts, sampleInterval: null });
+		filled.push(byKey.get(key) ?? { key, ...counts, sampleInterval: null });
 	}
 	return filled;
+}
+
+export function fillDays(rows: (Row | UnknownRow)[], range: Range, exactSince: Date | null): (Row | UnknownRow)[] {
+	return fillIntervals(rows, range, exactSince, DAY_MS, dayKey);
 }
 
 // Groups filled days into weeks that start on Monday in UTC, keyed by the Monday's date. The interval is total
@@ -104,12 +124,15 @@ export function toWeeks(days: (Row | UnknownRow)[]): (Row | UnknownRow)[] {
 	);
 }
 
-// The date section, if the report has one, with the omitted days filled and grouped by the period.
+// Weekly reports aggregate the filled daily rows. Other time periods are already at the requested resolution.
 export function byPeriod(report: Report, by: Period): Report {
 	const sections = report.sections.map((section) => {
+		if (section.groupBy === "hour") {
+			return { ...section, rows: fillIntervals(section.rows, report.query.range, report.exactSince, HOUR_MS, hourKey) };
+		}
 		if (section.groupBy !== "date") return section;
 		const days = fillDays(section.rows, report.query.range, report.exactSince);
-		return { ...section, rows: by === "day" ? days : toWeeks(days) };
+		return { ...section, rows: by === "week" ? toWeeks(days) : days };
 	});
 	return { ...report, sections };
 }
