@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { run, type Config } from "../src/cloudflare.ts";
 import { isFailure, parseRange, type Failure, type Range, type Report, type Section } from "../src/query.ts";
+import { byPeriod } from "../src/report.ts";
 
 const NOW = new Date("2026-12-12T10:00:00.000Z");
 
@@ -68,15 +69,16 @@ type Call = { filter: { datetime_geq: string; datetime_lt: string }; query: stri
 
 // A stand-in for Cloudflare that records each request and answers request n with answers[n],
 // one list of rows per aliased selection, in order.
-function fake(answers: unknown[][][] = []) {
+function fake(answers: unknown[][][] | ((call: Call) => unknown[][]) = []) {
 	const calls: Call[] = [];
 	const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
 		const body = JSON.parse(String(init?.body));
-		calls.push({ filter: body.variables.filter, query: body.query });
+		const call = { filter: body.variables.filter, query: body.query };
+		calls.push(call);
 		const aliases = [...body.query.matchAll(/(\w+): rumPageloadEventsAdaptiveGroups/g)].map(
 			(m: RegExpMatchArray) => m[1]!,
 		);
-		const perSection = answers[calls.length - 1] ?? [];
+		const perSection = typeof answers === "function" ? answers(call) : (answers[calls.length - 1] ?? []);
 		const account = Object.fromEntries(aliases.map((alias, i) => [alias, perSection[i] ?? []]));
 		return Response.json({ data: { viewer: { accounts: [account] } }, errors: null });
 	}) as typeof fetch;
@@ -116,7 +118,10 @@ for (const [days, requests] of [
 		for (const [i, call] of calls.entries()) {
 			const width = Date.parse(call.filter.datetime_lt) - Date.parse(call.filter.datetime_geq);
 			assert.ok(width > 0 && width <= 93 * DAY_MS, `chunk ${i} is ${width / DAY_MS} days`);
-			if (i > 0) assert.equal(call.filter.datetime_geq, calls[i - 1]!.filter.datetime_lt);
+			if (i > 0) {
+				assert.equal(call.filter.datetime_geq, calls[i - 1]!.filter.datetime_lt);
+				assert.match(call.filter.datetime_geq, /T00:00:00\.000Z$/);
+			}
 		}
 	});
 }
@@ -129,6 +134,36 @@ test("a start 185 days before now fails with range_unreachable before any reques
 	assert.match((result as Failure).hint ?? "", /2026-06-12/);
 	assert.equal(calls.length, 0);
 });
+
+for (const includeAfternoon of [false, true]) {
+	test(`a day at the request boundary includes its early view (afternoon view: ${includeAfternoon})`, async () => {
+		const range = rangeOf(parseRange({ days: 110 }, NOW));
+		const day = daysBefore(17).slice(0, 10);
+		const previousDay = daysBefore(18).slice(0, 10);
+		const views = [`${day}T05:00:00.000Z`, ...(includeAfternoon ? [`${day}T15:00:00.000Z`] : [])];
+		const sections: Section[] = [{ name: "views", groupBy: "date", limit: 184 }];
+		const { fetchImpl, calls } = fake(({ filter }) => {
+			// The oldest request is sampled and misses the target day's early view.
+			if (filter.datetime_geq === range.from.toISOString()) return [[row(5, 5, previousDay)]];
+			const count = views.filter((at) => at >= filter.datetime_geq && at < filter.datetime_lt).length;
+			// Keep the later chunks exact, even when they have no views on the target day.
+			const nextDay = new Date(Date.parse(filter.datetime_geq) + DAY_MS).toISOString().slice(0, 10);
+			return [[row(1, 1, nextDay), ...(count > 0 ? [row(count, 1, day)] : [])]];
+		});
+		const result = report(await run({ range, site: null, path: null, bots: false, sections }, CONFIG, fetchImpl));
+		const daily = byPeriod(result, "day").sections[0]!;
+		assert.deepEqual(
+			daily.rows.find((entry) => entry.key === day),
+			{
+				key: day,
+				views: views.length,
+				visits: 0,
+				sampleInterval: 1,
+			},
+		);
+		assert.equal(calls[0]!.filter.datetime_lt, `${day}T00:00:00.000Z`);
+	});
+}
 
 test("an end one day after now sends datetime_lt equal to now", async () => {
 	const tomorrow = new Date(NOW.getTime() + DAY_MS).toISOString();
