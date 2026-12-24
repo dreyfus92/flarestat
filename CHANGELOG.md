@@ -1,5 +1,11 @@
 # flarestat
 
+## 0.2.0
+
+### Minor Changes
+
+- [#22](https://github.com/dreyfus92/flarestat/pull/22) [`5348381`](https://github.com/dreyfus92/flarestat/commit/5348381e4db81e28a0de75e730c8cea29ffdf558) Thanks [@Sonike](https://github.com/Sonike)! - Adds `flarestat views --by hour` to show page views and visits for every UTC hour in a range
+
 ## 0.1.2
 
 ### Patch Changes
