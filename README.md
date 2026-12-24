@@ -201,7 +201,7 @@ npm test        # unit tests, no network
 - `FLARESTAT_LIVE=1 npm test` also runs the live tests against your own account.
 - `scripts/smoke.sh` packs the package, installs the tarball, and runs the installed command with no credentials.
 - `scripts/probe.sh <from> <to> [graphql-dimension]` sends one raw GraphQL request with `curl`, to check flarestat against the API.
-- A change that a user would notice needs a changeset: run `npx changeset`.
+- A change in `src` or `skills` needs a changeset: run `npx changeset`. If a user would not notice the change, run `npx changeset add --empty`.
 
 ## License
 

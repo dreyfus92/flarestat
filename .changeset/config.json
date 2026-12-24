@@ -6,5 +6,6 @@
 	"baseBranch": "main",
 	"fixed": [],
 	"linked": [],
-	"ignore": []
+	"ignore": [],
+	"changedFilePatterns": ["src/**", "skills/**"]
 }
