@@ -120,9 +120,13 @@ export function parseRange(input: RangeInput, now: Date): Range | Failure {
 export function splitRange(range: Range): Chunk[] {
 	const chunks: Chunk[] = [];
 	const recent = range.recentFrom.getTime();
+	const end = range.to.getTime();
 	let from = range.from.getTime();
-	while (from < range.to.getTime()) {
-		const to = Math.min(from + MAX_CHUNK_DAYS * DAY_MS, range.to.getTime(), from < recent ? recent : Infinity);
+	while (from < end) {
+		const limit = from + MAX_CHUNK_DAYS * DAY_MS;
+		let to = Math.min(end, from < recent ? recent : Infinity);
+		// Split only at UTC midnight so one day's rows cannot mix sampled and exact chunks.
+		if (to > limit) to = Math.floor(limit / DAY_MS) * DAY_MS;
 		chunks.push({ from: new Date(from), to: new Date(to) } as Chunk);
 		from = to;
 	}
