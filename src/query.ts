@@ -100,7 +100,7 @@ export function parseRange(input: RangeInput, now: Date): Range | Failure {
 		return { code: "usage", message: `The range ends before it starts: ${from.toISOString()} to ${to.toISOString()}.` };
 	}
 	const earliest = new Date(now.getTime() - MAX_AGE_DAYS * DAY_MS);
-	if (from.getTime() < earliest.getTime()) {
+	if (!Number.isFinite(from.getTime()) || from.getTime() < earliest.getTime()) {
 		const firstFullDay = new Date(Math.ceil(earliest.getTime() / DAY_MS) * DAY_MS);
 		return {
 			code: "range_unreachable",
