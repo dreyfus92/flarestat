@@ -25,11 +25,11 @@ function recordedInterval(rows: (Row | UnknownRow)[]): number {
 
 function table(section: SectionResult): string[] {
 	const header = [section.name, "views", "visits"];
-	const body = section.rows.map((row) => [
-		row.key === null || row.key === "" ? "(none)" : row.key,
-		String(row.views ?? "unknown"),
-		String(row.visits ?? "unknown"),
-	]);
+	const body = section.rows.map((row) => {
+		const prefix = (row.sampleInterval ?? 1) > 1 ? "~" : "";
+		const count = (value: number | null) => (value === null ? "unknown" : prefix + value);
+		return [row.key === null || row.key === "" ? "(none)" : row.key, count(row.views), count(row.visits)];
+	});
 	const widths = header.map((cell, i) => Math.max(cell.length, ...body.map((r) => r[i]!.length)));
 	const line = (cells: string[]) =>
 		cells

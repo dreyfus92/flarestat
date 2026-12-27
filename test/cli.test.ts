@@ -76,10 +76,10 @@ test("summary prints the recorded September totals, the path row, and the sampli
 	assert.equal(out.stderr, "");
 	assert.equal(calls.length, 1);
 	assert.match(out.stdout, /580 page views, 70 visits/);
-	assert.match(out.stdout, /^\/posts\/we-need-time-to-assimilate\/\s+520\s+40$/m);
-	assert.match(out.stdout, /^www\.paulvall\.dev\s+510\s+0$/m);
-	assert.match(out.stdout, /^\(none\)\s+40\s+40$/m);
-	assert.match(out.stdout, /^MX\s+310\s+20$/m);
+	assert.match(out.stdout, /^\/posts\/we-need-time-to-assimilate\/\s+~520\s+~40$/m);
+	assert.match(out.stdout, /^www\.paulvall\.dev\s+~510\s+~0$/m);
+	assert.match(out.stdout, /^\(none\)\s+~40\s+~40$/m);
+	assert.match(out.stdout, /^MX\s+~310\s+~20$/m);
 	assert.match(out.stdout, /sampled, about 1 in 17 page views recorded/);
 });
 
@@ -198,9 +198,9 @@ test("top referrers --limit 3 sends one request and prints the three recorded ro
 	assert.deepEqual(
 		rows.map((line) => line.split(/\s+/).slice(0, 2)),
 		[
-			["www.paulvall.dev", "510"],
-			["(none)", "40"],
-			["go.bsky.app", "30"],
+			["www.paulvall.dev", "~510"],
+			["(none)", "~40"],
+			["go.bsky.app", "~30"],
 		],
 	);
 });
@@ -242,9 +242,9 @@ for (const argv of [["summary"], ["top", "paths"], ["page", "/"], ["sites"]]) {
 }
 
 // The rows of the date table, as [key, views, visits].
-const cell = (text: string | undefined) => (text === "unknown" ? text : Number(text));
+const cell = (text: string | undefined) => (text === "unknown" || text?.startsWith("~") ? text : Number(text));
 const dateRows = (stdout: string) =>
-	[...stdout.matchAll(/^(\d{4}-\d{2}-\d{2})\s+(\d+|unknown)\s+(\d+|unknown)$/gm)].map((m) => [
+	[...stdout.matchAll(/^(\d{4}-\d{2}-\d{2})\s+(~?\d+|unknown)\s+(~?\d+|unknown)$/gm)].map((m) => [
 		m[1],
 		cell(m[2]),
 		cell(m[3]),
@@ -292,7 +292,7 @@ test("--by hour lists all 24 hours of a UTC day and marks sampled gaps as unknow
 
 	const out = await main(argv, ENV, fake(answer).fetchImpl, NOW);
 	assert.match(out.stdout, /^2026-09-21T21:00:00Z\s+unknown\s+unknown$/m);
-	assert.match(out.stdout, /^2026-09-21T22:00:00Z\s+20\s+10$/m);
+	assert.match(out.stdout, /^2026-09-21T22:00:00Z\s+~20\s+~10$/m);
 });
 
 test("--by hour keeps a partial last hour unknown when the API returns no rows", async () => {
@@ -311,11 +311,11 @@ test("views prints the days a sample omitted as unknown, in date order", async (
 	const out = await main(["views", "--from", "2026-10-13", "--to", "2026-10-17"], ENV, fetchImpl, NOW);
 	assert.equal(out.status, 0);
 	assert.deepEqual(dateRows(out.stdout), [
-		["2026-10-13", 10, 10],
+		["2026-10-13", "~10", "~10"],
 		["2026-10-14", "unknown", "unknown"],
 		["2026-10-15", "unknown", "unknown"],
 		["2026-10-16", "unknown", "unknown"],
-		["2026-10-17", 10, 10],
+		["2026-10-17", "~10", "~10"],
 	]);
 });
 
@@ -342,8 +342,8 @@ test("--by week over 14 recorded days prints two weeks keyed by their Mondays", 
 	const out = await main(["views", "--by", "week", "--from", "2026-09-14", "--to", "2026-09-27"], ENV, fetchImpl, NOW);
 	assert.equal(out.status, 0);
 	assert.deepEqual(dateRows(out.stdout), [
-		["2026-09-14", 230, 80],
-		["2026-09-21", 770, 100],
+		["2026-09-14", "~230", "~80"],
+		["2026-09-21", "~770", "~100"],
 	]);
 });
 
@@ -351,8 +351,8 @@ test("a range that starts on a Wednesday puts its first days under the Monday be
 	const { fetchImpl } = fake([[row(30, 30, 10)], [row(10, 10, 10, "2026-09-16"), row(20, 20, 10, "2026-09-21")]]);
 	const out = await main(["views", "--by", "week", "--from", "2026-09-16", "--to", "2026-09-22"], ENV, fetchImpl, NOW);
 	assert.deepEqual(dateRows(out.stdout), [
-		["2026-09-14", 10, 10],
-		["2026-09-21", 20, 20],
+		["2026-09-14", "~10", "~10"],
+		["2026-09-21", "~20", "~20"],
 	]);
 });
 
@@ -362,7 +362,7 @@ test("--by week prints a week with no rows in a sample as unknown, and keeps the
 	assert.equal(out.status, 0);
 	assert.deepEqual(dateRows(out.stdout), [
 		["2026-06-22", "unknown", "unknown"],
-		["2026-06-29", 30, 30],
+		["2026-06-29", "~30", "~30"],
 	]);
 });
 
@@ -381,7 +381,7 @@ test("page lists every day in the range: unknown when a sample omitted it, 0 whe
 	assert.equal(out.status, 0);
 	assert.deepEqual(dateRows(out.stdout), [
 		["2026-12-02", "unknown", "unknown"],
-		["2026-12-03", 20, 20],
+		["2026-12-03", "~20", "~20"],
 		["2026-12-04", "unknown", "unknown"],
 	]);
 	const exact = fake([[row(2, 2, 1)], [row(2, 2, 1, "2026-12-09")], [], []]);
@@ -426,7 +426,7 @@ test("views keeps the recent days exact in a longer range, and an empty one is 0
 	const out = await main(["views", "--from", "2026-12-03", "--to", "2026-12-06"], ENV, fetchImpl, NOW);
 	assert.equal(out.status, 0);
 	assert.deepEqual(dateRows(out.stdout), [
-		["2026-12-03", 10, 10],
+		["2026-12-03", "~10", "~10"],
 		["2026-12-04", "unknown", "unknown"],
 		["2026-12-05", 0, 0],
 		["2026-12-06", 3, 2],

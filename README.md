@@ -51,10 +51,12 @@ flarestat summary  2026-09-21T00:00:00Z to 2026-09-23T00:00:00Z UTC  site: all  
 580 page views, 70 visits    sampled, about 1 in 17 page views recorded
 
 paths               views  visits    sampled, about 1 in 17 page views recorded
-/blog/hello-world/    520      40
-/                      40      20
-/pricing/              20      10
+/blog/hello-world/   ~520     ~40
+/                     ~40     ~20
+/pricing/             ~20     ~10
 ```
+
+In tables, `~` marks estimated counts. Exact counts have no prefix.
 
 ## Commands
 
